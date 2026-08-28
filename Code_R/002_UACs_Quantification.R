@@ -323,6 +323,7 @@
 {
   #Raw UAC signals
   signalMultipleApproMatScaSph <- read.csv(file.path('Data_R', 'Sphagnum_CEE_UAC.csv'), row.names = 1)[, -3:-4]
+  signalMultipleApproMatScaSph[, 1] <- signalMultipleApproMatScaSph[, 1] / 2
   colnames(signalMultipleApproMatScaSph) <- colnames(signalMultipleApproMatScaAln)
   signalMultipleApproMatScaAln[, 3] <- oriAreaAlnMean
   signalMultipleApproMatScaAln[, 4] <- oriAreaAlnSD
