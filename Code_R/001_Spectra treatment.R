@@ -150,6 +150,11 @@
         write.csv(batchRawQuaSph, file = here('Output_R', 
                                                       
                                                       'batchRawQuaSph.csv'))
+        
+        write.csv(rawSmooBCSpecMatSph, file = here('Output_R', 
+                                              
+                                              'rawSmooBCSpecMatSph.csv'))
+        
       }
     }
   }
@@ -282,6 +287,10 @@
         write.csv(batchRawQuaAln, file = here('Output_R', 
                                               
                                               'batchRawQuaAln.csv'))
+        
+        write.csv(rawSmooBCSpecMatAln, file = here('Output_R', 
+                                                   
+                                                   'rawSmooBCSpecMatAln.csv'))
       }
     }
   }
@@ -414,6 +423,10 @@
         write.csv(batchRawQuaCal, file = here('Output_R', 
                                               
                                               'batchRawQuaCal.csv'))
+        
+        write.csv(rawSmooBCSpecMatCal, file = here('Output_R', 
+                                                   
+                                                   'rawSmooBCSpecMatCal.csv'))
       }
     }
   }

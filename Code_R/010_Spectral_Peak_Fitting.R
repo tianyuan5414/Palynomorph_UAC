@@ -297,25 +297,8 @@
     
   }
   
-  #Pseudo-Voigt peak
-  pseudo_voigt <- function(x, A, mu, fwhm, eta) {
-    
-    gaussian_part <- exp(
-      -4 * log(2) * ((x - mu) / fwhm)^2
-    )
-    
-    lorentzian_part <- 1 /
-      (1 + 4 * ((x - mu) / fwhm)^2)
-    
-    A * (
-      eta * lorentzian_part +
-        (1 - eta) * gaussian_part
-    )
-    
-  }
-  
   # Multi-Gaussian function
-  multi_gaussian <- function(x, parameters) {
+  multi_gaussian <- function(x, parameters, n_peaks) {
     
     result <- rep(0, length(x))
     
@@ -333,77 +316,24 @@
     return(result)
   }
   
-  # Multi-peak pseudo-Voigt function
-  multi_pv <- function(x, parameters, n_peaks) {
+  #Function for Gaussian peak fitting 
+  gaussianPeakFitting <- function(wavenumber,
+                                  spectrum,
+                                  peaksPos,
+                                  peaksHeight,
+                                  est.Gau.peakwid = 10,
+                                  gau.peak.height = 0,
+                                  gau.peak.shift = 20,
+                                  gau.peak.width = 40,
+                                  iterNum = 1000,
+                                  plot = FALSE,
+                                  plotRes = FALSE
+                                  ) {
     
-    result <- rep(0, length(x))
-    
-    for (i in seq_len(n_peaks)) {
-      
-      idx <- (i - 1) * 4
-      
-      A <- parameters[idx + 1]
-      mu <- parameters[idx + 2]
-      fwhm <- parameters[idx + 3]
-      eta <- parameters[idx + 4]
-      
-      result <- result +
-        pseudo_voigt(
-          x, A, mu, fwhm, eta
-        )
-    }
-    
-    return(result)
-  }
-}
-
-#Load FTIR spectra and find all peaks at individual spectrum
-{
-  #Sphagnum
-  {
-    #Read smoothed and baseline corrected spectra matrix
-    rawSmooBCSpecMatSph <- read.csv(file.path('Data_R',
-                                         'Sphagnum_CEE.csv'),
-                                    header = TRUE,
-                                    row.names = 1)
-    
-    #Adjust the column names of the spectral dataset
-    colnames(rawSmooBCSpecMatSph) <- c('Batch', seq(from = 1800, to = 800,by = -4))
-    
-    #Automatically find all peaks on each spectrum
-    peakIdenList <- vector(mode = 'list', length = nrow(rawSmooBCSpecMatSph))
-    
-    cl <- makeCluster(15, type="SOCK")
-    registerDoSNOW(cl)
-    
-    peakIdenList <-  foreach(loopI = 1:length(peakIdenList),
-                            .packages = c('photobiology')) %dopar% 
-      {
-        autoPeakDecQuan(rawSmooBCSpecMatSph[loopI, -1],
-                        12,
-                        200
-        )
-      }
-   
-    stopCluster(cl)
-    
-    rm(cl
-    )
-    
-    
-  }
-}
-
-#Apply peak fitting on individual spectra, according to the peak identification results in the last
-  #section
-{
-  #Sphagnum-Gaussian
-  {
     # Initial peak positions
-    initial_centers <- as.numeric(peakIdenList[[1]][, 1])
+    initial_centers <- as.numeric(peaksPos)
     
     n_peaks <- length(initial_centers)
-    
     
     # Initial parameter values
     start_parameters <- numeric()
@@ -412,9 +342,9 @@
       
       start_parameters <- c(
         start_parameters,
-        max((rawSmooBCSpecMatSph[1, -1]), na.rm = TRUE) / n_peaks,
+        as.numeric(peaksHeight[which(initial_centers == center)]),
         center,
-        10
+        est.Gau.peakwid
       )
       
     }
@@ -427,18 +357,17 @@
       
       lower_bounds <- c(
         lower_bounds,
-        0,
-        center - 20,
-        1
+        gau.peak.height,
+        center - gau.peak.shift,
+        gau.peak.width
       )
       
       upper_bounds <- c(
         upper_bounds,
         Inf,
-        center + 20,
-        50
+        center + gau.peak.shift,
+        gau.peak.width
       )
-      
     }
     
     # Fit using nonlinear least squares
@@ -447,8 +376,8 @@
       
       fn = function(parameters) {
         
-        multi_gaussian(as.numeric(colnames(rawSmooBCSpecMatSph)[-1]), parameters) -
-          as.numeric(rawSmooBCSpecMatSph[1,-1])
+        multi_gaussian(wavenumber, parameters, n_peaks) -
+          spectrum
         
       },
       
@@ -456,10 +385,9 @@
       upper = upper_bounds,
       
       control = nls.lm.control(
-        maxiter = 1000
+        maxiter = iterNum
       )
     )
-    
     
     # Extract fitted parameters
     fitted_parameters <- fit$par
@@ -495,105 +423,206 @@
     peak_results$Relative_Area_Percent <-
       100 * peak_results$Area /
       sum(peak_results$Area)
-    
-    print(peak_results)
-  }
-  
-  #Sphagnum-pseudo-Voigt
-  {
-    # Initial peak positions
-    initial_centers <- as.numeric(peakIdenList[[1]][, 1])
-    
-    n_peaks <- length(initial_centers)
-    
-    # Initial parameters and bounds
-    pv_start <- numeric()
-    pv_lower <- numeric()
-    pv_upper <- numeric()
-    
-    for (center in initial_centers) {
-      
-      pv_start <- c(
-        pv_start,
-        max((rawSmooBCSpecMatSph[1, -1])) / n_peaks,
-        center,
-        20,
-        0.5
-      )
-      
-      pv_lower <- c(
-        pv_lower,
-        0,
-        center - 20,
-        2,
-        0
-      )
-      
-      pv_upper <- c(
-        pv_upper,
-        Inf,
-        center + 20,
-        100,
-        1
-      )
-    }
-    
-    # Fit
-    fit_pv <- nls.lm(
-      par = pv_start,
-      
-      fn = function(parameters) {
-        
-        multi_pv(
-          as.numeric(colnames(rawSmooBCSpecMatSph)[-1]),
-          parameters,
-          n_peaks
-        ) - as.numeric(rawSmooBCSpecMatSph[1, -1])
-        
-      },
-      
-      lower = pv_lower,
-      upper = pv_upper,
-      
-      control = nls.lm.control(
-        maxiter = 1000
-      )
+
+    # Calculate individual fitted peaks
+    individual_peaks <- data.frame(
+      Wavenumber = wavenumber
     )
     
-    # Fitted curve
-    pv_fitted <- multi_pv(
-      as.numeric(colnames(rawSmooBCSpecMatSph)[-1]),
-      fit_pv$par,
+    for (i in seq_len(n_peaks)) {
+      
+      A <- peak_results$Height[i]
+      mu <- peak_results$Center[i]
+      sigma <- peak_results$Sigma[i]
+      
+      individual_peaks[[paste0("Peak_", i)]] <-
+        gaussian(as.numeric(colnames(rawSmooBCSpecMatSph)[-1]), A, mu, sigma)
+      
+    }
+    
+    # Total fitted spectrum
+    total_fit <- multi_gaussian(
+      wavenumber,
+      fitted_parameters,
       n_peaks
     )
     
-    # Plot
-    plot(
-      as.numeric(colnames(rawSmooBCSpecMatSph)[-1]),
-      as.numeric(rawSmooBCSpecMatSph[1, -1]),
-      type = "l",
-      col = "black",
-      lwd = 2,
-      xlab = "Wavenumber (cm-1)",
-      ylab = "Absorbance"
+    # Convert individual peaks to long format
+    peaks_long <- individual_peaks %>%
+      pivot_longer(
+        cols = starts_with("Peak_"),
+        names_to = "Peak",
+        values_to = "Intensity"
+      )
+    
+    # Data for original spectrum and total fit
+    plot_data <- data.frame(
+      Wavenumber = wavenumber,
+      Original = spectrum,
+      Fitted = total_fit
     )
     
-    lines(
-      as.numeric(colnames(rawSmooBCSpecMatSph)[-1]),
-      pv_fitted,
-      col = "red",
-      lwd = 2
+    if (plot) {
+      # Plot
+      p <- ggplot() +
+        
+        geom_line(
+          data = plot_data,
+          aes(
+            x = Wavenumber,
+            y = Original
+          ),
+          color = "black",
+          linewidth = 0.8
+        ) +
+        
+        geom_line(
+          data = plot_data,
+          aes(
+            x = Wavenumber,
+            y = Fitted
+          ),
+          color = "red",
+          linewidth = 1
+        ) +
+        
+        geom_line(
+          data = peaks_long,
+          aes(
+            x = Wavenumber,
+            y = Intensity,
+            color = Peak
+          ),
+          linewidth = 0.8,
+          linetype = "dashed"
+        ) +
+        
+        scale_x_reverse() +
+        
+        labs(
+          title = "FTIR Multi-Peak Deconvolution",
+          x = expression("Wavenumber (cm"^{-1}*")"),
+          y = "Absorbance",
+          color = "Fitted peaks"
+        ) +
+        
+        theme_classic(base_size = 14) +
+        
+        theme(
+          plot.title = element_text(
+            hjust = 0.5,
+            face = "bold"
+          )
+        )
+      
+      print(p)
+      
+    }
+    
+    #Statistics of the fitting results
+    # Residuals
+    residuals <- spectrum - total_fit
+    
+    # Sum of squared errors
+    SSE <- sum(residuals^2)
+    
+    # Total sum of squares
+    SST <- sum(
+      (spectrum - mean(spectrum))^2
     )
     
-    legend(
-      "topright",
-      legend = c(
-        "Experimental",
-        "Pseudo-Voigt fit"
-      ),
-      col = c("black", "red"),
-      lty = 1,
-      lwd = 2
-    )
+    # R squared
+    R2 <- 1 - SSE / SST
+    
+    # Root mean squared error
+    RMSE <- sqrt(mean(residuals^2))
+    
+    if (plotRes) {
+      
+      # Residual plot
+      plot(
+        wavenumber,
+        residuals,
+        type = "l",
+        col = "blue",
+        xlab = "Wavenumber (cm-1)",
+        ylab = "Residual",
+        main = "FTIR Fitting Residuals"
+      )
+      
+      abline(
+        h = 0,
+        col = "red",
+        lty = 2
+      )
+      
+    }
+    
+    return(list(results = peak_results,
+                residuals = residuals,
+                SSE = SSE,
+                SST = SST,
+                R2 = R2))
+  }
+}
+
+#Load FTIR spectra and find all peaks at individual spectrum
+{
+  #Sphagnum
+  {
+    #Read smoothed and baseline corrected spectra matrix
+    rawSmooBCSpecMatSph <- read.csv(file.path('Output_R',
+                                         'rawSmooBCSpecMatSph.csv'),
+                                    header = TRUE,
+                                    row.names = 1)
+    
+    #Adjust the column names of the spectral dataset
+    colnames(rawSmooBCSpecMatSph) <- c('Batch', seq(from = 1800, to = 800,by = -4))
+    
+    #Automatically find all peaks on each spectrum
+    peakIdenList <- vector(mode = 'list', length = nrow(rawSmooBCSpecMatSph))
+    
+    cl <- makeCluster(15, type="SOCK")
+    registerDoSNOW(cl)
+    
+    peakIdenList <-  foreach(loopI = 1:length(peakIdenList),
+                            .packages = c('photobiology')) %dopar% 
+      {
+        autoPeakDecQuan(rawSmooBCSpecMatSph[loopI, -1],
+                        12,
+                        200
+        )
+      }
+   
+    stopCluster(cl)
+    
+    rm(cl)
+    
+  }
+}
+
+#Apply peak fitting on individual spectra, according to the peak identification results in the last
+  #section
+{
+  #Sphagnum-Gaussian
+  {
+    peakFittingResSph <- vector(mode = 'list', length = nrow(rawSmooBCSpecMatSph))
+    
+    cl <- makeCluster(18, type="SOCK")
+    registerDoSNOW(cl)
+    
+    peakFittingResSph <- foreach(loopI = 1:length(peakFittingResSph),
+                                 .packages = c('minpack.lm', 'ggplot2', 'dplyr', 'tidyr',
+                                               'pracma', 'readr')) %dopar% 
+      {
+        gaussianPeakFitting(seq(1800, 800, by = -4),
+                            as.numeric(rawSmooBCSpecMatSph[loopI, -1]),
+                            as.numeric(peakIdenList[[loopI]][, 1]),
+                            as.numeric(peakIdenList[[loopI]][, 4]))
+      }
+    
+    stopCluster(cl)
+    
+    rm(cl)
   }
 }
